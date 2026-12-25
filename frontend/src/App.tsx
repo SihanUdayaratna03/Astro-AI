@@ -15,6 +15,7 @@ import { GraphView } from './GraphView';
 import Login from './Login';
 import './index.css';
 import FeaturesSection from './FeaturesSection';
+import { API } from './api';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // TYPES
@@ -47,7 +48,6 @@ export interface Conversation {
 // ═══════════════════════════════════════════════════════════════════════════════
 // CONSTANTS
 // ═══════════════════════════════════════════════════════════════════════════════
-const API = 'http://127.0.0.1:8000/api';
 const IMG_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp']);
 const STORAGE_KEY = 'astro_conversations';
 const ACTIVE_KEY = 'astro_active_conversation_id';

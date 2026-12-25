@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
 import ForceGraph2D from 'react-force-graph-2d';
+import { API } from './api';
 
 interface Node {
   id: string;
@@ -42,7 +43,7 @@ export function GraphView({ onNodeDrop }: GraphViewProps) {
 
   useEffect(() => {
     const token = localStorage.getItem('token');
-    fetch('http://127.0.0.1:8000/api/graph', {
+    fetch(`${API}/graph`, {
       headers: token ? { 'Authorization': `Bearer ${token}` } : {}
     })
       .then(res => {

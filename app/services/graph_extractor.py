@@ -5,6 +5,7 @@ from google import genai
 from google.genai import types
 from sqlalchemy.orm import Session
 from app.core.db import SessionLocal
+from app.core.models import GRAPH_MODELS
 from app.models.graph import Document, Entity, Relationship
 from app.services.graph_analytics import update_centrality_scores
 
@@ -32,13 +33,21 @@ def extract_and_save_graph(text: str, source_filename: str, source_id: str):
             "Text to analyze:\n" + text
         )
         
-        response = client.models.generate_content(
-            model="gemini-2.5-flash",
-            contents=[prompt],
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-            )
-        )
+        response = None
+        for i, model_name in enumerate(GRAPH_MODELS):
+            try:
+                response = client.models.generate_content(
+                    model=model_name,
+                    contents=[prompt],
+                    config=types.GenerateContentConfig(
+                        response_mime_type="application/json",
+                    )
+                )
+                break
+            except Exception as e:
+                if i == len(GRAPH_MODELS) - 1:
+                    raise
+                logger.warning(f"[GraphExtractor] {model_name} failed, trying the next model: {str(e)[:120]}")
         
         # 2. Parse the JSON response
         if not response.text:

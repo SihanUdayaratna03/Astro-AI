@@ -1,0 +1,84 @@
+# Runs the whole backend on one small server.
+# Only nginx is reachable from outside; the databases have no open ports.
+name: astro-ai
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "3" }
+
+services:
+  nginx:
+    image: nginx:stable-alpine
+    restart: unless-stopped
+    ports: ["80:80"]
+    environment:
+      ORIGIN_SECRET: ${ORIGIN_SECRET:?run deploy/fetch-secrets.sh first}
+      NGINX_ENVSUBST_FILTER: "^ORIGIN_SECRET$$"
+    volumes:
+      - ./deploy/nginx/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+    logging: *logging
+
+  api:
+    build: .
+    restart: unless-stopped
+    environment:
+      GEMINI_API_KEY: ${GEMINI_API_KEY:?run deploy/fetch-secrets.sh first}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?run deploy/fetch-secrets.sh first}
+      DATABASE_URL: mysql+pymysql://astro:${MYSQL_PASSWORD:?run deploy/fetch-secrets.sh first}@mysql:3306/astro_ai
+      QDRANT_URL: http://qdrant:6333
+      # Set to "false" once your own accounts exist, to stop strangers signing up.
+      ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-true}
+    volumes:
+      - api_data:/data
+    depends_on:
+      mysql: { condition: service_healthy }
+      qdrant: { condition: service_started }
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/health', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 300s
+    logging: *logging
+
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    # Trimmed to fit next to the AI model in 2 GB of memory.
+    command:
+      - --performance-schema=OFF
+      - --innodb-buffer-pool-size=64M
+      - --max-connections=40
+      - --disable-log-bin
+    environment:
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+      MYSQL_DATABASE: astro_ai
+      MYSQL_USER: astro
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?run deploy/fetch-secrets.sh first}
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./deploy/mysql/grants.sql:/docker-entrypoint-initdb.d/grants.sql:ro
+    healthcheck:
+      # TCP only: while MySQL is still being set up it answers on the socket alone.
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysqladmin ping -h 127.0.0.1 -u astro --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+    logging: *logging
+
+  qdrant:
+    image: qdrant/qdrant:v1.18.0
+    restart: unless-stopped
+    environment:
+      QDRANT__TELEMETRY_DISABLED: "true"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    logging: *logging
+
+volumes:
+  api_data:
+  mysql_data:
+  qdrant_data:

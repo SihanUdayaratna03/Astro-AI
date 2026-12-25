@@ -1,10 +1,11 @@
+import os
 import threading
 from qdrant_client import QdrantClient
 from qdrant_client.models import VectorParams, Distance, PointStruct
 from app.core.security import get_tenant_id
 
 class QdrantStorage:
-    def __init__(self, url="http://localhost:6333", collection="docs_minilm_v1", dim=384):
+    def __init__(self, url=os.getenv("QDRANT_URL", "http://localhost:6333"), collection="docs_minilm_v1", dim=384):
         self.client = QdrantClient(url=url, timeout=30)
         self.base_collection = collection
         self.dim = dim
