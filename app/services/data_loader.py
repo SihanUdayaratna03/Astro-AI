@@ -9,6 +9,7 @@ from google.genai import types
 from llama_index.readers.file import PDFReader
 from llama_index.core.node_parser import SentenceSplitter
 from dotenv import load_dotenv
+from app.core.models import OCR_MODELS
 
 load_dotenv(override=True)
 
@@ -114,13 +115,10 @@ def load_and_chunk_image(path: str) -> list[str]:
         "Return ONLY the extracted content — no commentary, no preamble."
     )
 
-    # Fastest-first: gemini-2.0-flash is the fastest vision model available.
-    # Deprecated 1.5 models removed — they cause 404s and waste time in the fallback chain.
-    MODELS = ["gemini-2.0-flash", "gemini-2.5-flash"]
     last_error = None
     response = None
 
-    for idx, model_name in enumerate(MODELS):
+    for model_name in OCR_MODELS:
         try:
             response = client.models.generate_content(
                 model=model_name,

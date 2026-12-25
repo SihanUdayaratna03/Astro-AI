@@ -16,7 +16,7 @@ def get_tenant_id() -> str:
 class MultiTenantSecurityMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         # Allow preflight and public auth endpoints
-        if request.method == "OPTIONS" or request.url.path in ["/api/login", "/api/register"]:
+        if request.method == "OPTIONS" or request.url.path in ["/api/login", "/api/register", "/api/health"]:
             return await call_next(request)
 
         # For protected routes, require Bearer token

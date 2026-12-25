@@ -1,11 +1,10 @@
 import React, { useState } from 'react';
-import { Sparkles, User, Lock, ArrowRight, Loader2 } from 'lucide-react';
+import { User, Lock, ArrowRight, Loader2 } from 'lucide-react';
+import { API } from './api';
 
 interface LoginProps {
   onLoginSuccess: (token: string) => void;
 }
-
-const API = 'http://127.0.0.1:8000/api';
 
 const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
   const [isRegistering, setIsRegistering] = useState(false);

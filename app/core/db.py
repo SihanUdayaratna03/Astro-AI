@@ -3,6 +3,7 @@ import logging
 import threading
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker, declarative_base
+from sqlalchemy.pool import NullPool
 from dotenv import load_dotenv
 from app.core.security import get_tenant_id
 
@@ -24,11 +25,12 @@ def _create_and_init_engine(db_name: str, is_default: bool = False):
     else:
         url = f"{BASE_DB_URL}/{db_name}"
         try:
-            temp_engine = create_engine(BASE_DB_URL, pool_pre_ping=True)
+            temp_engine = create_engine(BASE_DB_URL, poolclass=NullPool)
             with temp_engine.connect() as conn:
                 conn.execute(text(f"CREATE DATABASE IF NOT EXISTS {db_name}"))
                 conn.commit()
-            engine = create_engine(url, pool_pre_ping=True)
+            # One engine per user, so keep each pool small.
+            engine = create_engine(url, pool_pre_ping=True, pool_recycle=1800, pool_size=2, max_overflow=3)
         except Exception as e:
             logger.error(f"Failed to create database {db_name}: {e}. Falling back to SQLite.")
             engine = create_engine(f"sqlite:///{db_name}.db", pool_pre_ping=True, connect_args={"check_same_thread": False})
