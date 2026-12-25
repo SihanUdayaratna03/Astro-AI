@@ -15,3 +15,7 @@ wheels/
 
 # Database
 qdrant_storage/
+
+uploads/
+*.db
+jobs.json
