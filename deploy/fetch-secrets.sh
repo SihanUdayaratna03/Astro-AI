@@ -19,8 +19,8 @@ for name in "${names[@]}"; do
   printf "%s='%s'\n" "$name" "$value" >> "$tmp"
 done
 
-# Keep a choice made by hand, such as ALLOW_REGISTRATION=false.
-[ -f .env ] && grep '^ALLOW_REGISTRATION=' .env >> "$tmp" || true
+# Keep the choices made by hand, such as ALLOW_REGISTRATION=false.
+[ -f .env ] && grep -E '^(ALLOW_REGISTRATION|UNLIMITED_USERS|(SITE_)?DAILY_[A-Z_]+)=' .env >> "$tmp" || true
 
 mv "$tmp" .env
 echo "Saved ${#names[@]} secrets to .env"

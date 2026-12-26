@@ -184,3 +184,4 @@ The backend (nginx, FastAPI, MySQL and Qdrant) runs with Docker Compose on one E
 - Secrets are kept in AWS Parameter Store under `/astro-ai/` and read through the server's IAM role.
 - `sudo bash deploy/setup.sh` prepares an Ubuntu server and starts everything.
 - Gemini model names live in `app/core/models.py`.
+- Visitors get 20 questions, 3 uploads and 3 quizzes a day, and the whole site has its own daily cap. Change the numbers, or list your own user names in `UNLIMITED_USERS`, in the server's `.env`.

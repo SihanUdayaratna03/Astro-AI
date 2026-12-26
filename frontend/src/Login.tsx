@@ -109,6 +109,12 @@ const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
           </button>
         </form>
 
+        {isRegistering && (
+          <p className="login-note">
+            This is a free demo with daily limits. Your documents are sent to Google Gemini, so please don't upload anything private.
+          </p>
+        )}
+
         <div className="login-footer">
           {isRegistering ? 'Already have a workspace?' : "Don't have a workspace?"}
           <button type="button" className="toggle-mode-btn" onClick={() => setIsRegistering(!isRegistering)}>

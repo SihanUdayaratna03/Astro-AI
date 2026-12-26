@@ -433,7 +433,7 @@ const PdfSection: React.FC<PdfSectionProps> = ({
             onChange={(e) => { if (e.target.files?.[0]) onFileSelect(e.target.files[0]); }} />
           <UploadCloud className="dz-icon" size={32} />
           <div className="dz-title">Drop PDF or click to browse</div>
-          <div className="dz-sub">PDF up to 50 MB</div>
+          <div className="dz-sub">PDF up to 20 MB, about 100 pages</div>
         </div>
       ) : (
         <div className="file-card" style={{ marginBottom: '0.75rem' }}>
@@ -1387,7 +1387,7 @@ export default function App() {
         },
         body: JSON.stringify({ question: q, model: selectedModel.id }),
       });
-      if (!res.ok) throw new Error('Query failed');
+      if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(typeof e.detail === 'string' ? e.detail : 'Query failed'); }
       const data = await res.json();
       const out = await pollStatus(data.event_id);
       const botMsg: Message = { id: `${Date.now() + 1}`, role: 'bot', content: out?.answer || 'No answer returned.', sources: out?.sources };

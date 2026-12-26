@@ -26,8 +26,17 @@ services:
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:?run deploy/fetch-secrets.sh first}
       DATABASE_URL: mysql+pymysql://astro:${MYSQL_PASSWORD:?run deploy/fetch-secrets.sh first}@mysql:3306/astro_ai
       QDRANT_URL: http://qdrant:6333
-      # Set to "false" once your own accounts exist, to stop strangers signing up.
+      # Set to "false" to stop new sign-ups.
       ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-true}
+      # Your own user names, separated by commas. The daily limits do not apply to them.
+      UNLIMITED_USERS: ${UNLIMITED_USERS:-}
+      # Daily limits for everyone else. See app/core/limits.py.
+      DAILY_QUESTIONS: ${DAILY_QUESTIONS:-20}
+      DAILY_UPLOADS: ${DAILY_UPLOADS:-3}
+      DAILY_QUIZZES: ${DAILY_QUIZZES:-3}
+      SITE_DAILY_QUESTIONS: ${SITE_DAILY_QUESTIONS:-200}
+      SITE_DAILY_UPLOADS: ${SITE_DAILY_UPLOADS:-30}
+      SITE_DAILY_QUIZZES: ${SITE_DAILY_QUIZZES:-30}
     volumes:
       - api_data:/data
     depends_on:

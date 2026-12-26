@@ -2393,6 +2393,14 @@ body,
   cursor: not-allowed;
 }
 
+.login-note {
+  margin-top: 1.25rem;
+  text-align: center;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
 .login-footer {
   margin-top: 2rem;
   text-align: center;
