@@ -29,8 +29,11 @@ def _create_and_init_engine(db_name: str, is_default: bool = False):
             with temp_engine.connect() as conn:
                 conn.execute(text(f"CREATE DATABASE IF NOT EXISTS {db_name}"))
                 conn.commit()
-            # One engine per user, so keep each pool small.
-            engine = create_engine(url, pool_pre_ping=True, pool_recycle=1800, pool_size=2, max_overflow=3)
+            if is_default:
+                engine = create_engine(url, pool_pre_ping=True, pool_recycle=1800, pool_size=2, max_overflow=3)
+            else:
+                # One engine per user. Keeping their connections open would use up MySQL's limit.
+                engine = create_engine(url, poolclass=NullPool)
         except Exception as e:
             logger.error(f"Failed to create database {db_name}: {e}. Falling back to SQLite.")
             engine = create_engine(f"sqlite:///{db_name}.db", pool_pre_ping=True, connect_args={"check_same_thread": False})

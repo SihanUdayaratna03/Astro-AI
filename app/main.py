@@ -7,15 +7,16 @@ import json
 import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
-from fastapi import FastAPI, UploadFile, File, HTTPException, BackgroundTasks
+from fastapi import FastAPI, UploadFile, File, HTTPException, BackgroundTasks, Request
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from dotenv import load_dotenv
 
 load_dotenv(override=True)
 
 # Initialize database connections and create tables on startup
 import app.core.db
+from app.core import limits
 from app.core.models import ASTRO_MODEL_MAP, DEFAULT_ASTRO_MODEL
 from app.core.security import MultiTenantSecurityMiddleware, get_tenant_id
 
@@ -94,13 +95,18 @@ def health():
     return {"status": "ok"}
 
 @app.post("/api/register")
-def register(user: UserAuth):
+def register(user: UserAuth, request: Request):
     if os.getenv("ALLOW_REGISTRATION", "true").lower() != "true":
         raise HTTPException(status_code=403, detail="New registrations are closed")
     if not re.fullmatch(r"[A-Za-z0-9_]{3,32}", user.username):
         raise HTTPException(status_code=400, detail="Username must be 3 to 32 letters, numbers or underscores")
     if len(user.password) < 8 or len(user.password.encode("utf-8")) > 72:
         raise HTTPException(status_code=400, detail="Password must be 8 to 72 characters")
+    if get_user(user.username):
+        raise HTTPException(status_code=400, detail="Username already registered")
+    limits.check_room_for_user()
+    # nginx sets this header itself, so a visitor cannot fake it.
+    limits.use("signup", request.headers.get("x-forwarded-for", "unknown"))
     # Create a unique tenant_id for this user
     tenant_id = f"tenant_{user.username}_{uuid.uuid4().hex[:8]}"
     pwd_hash = get_password_hash(user.password)
@@ -119,6 +125,10 @@ def login(user: UserAuth):
         data={"sub": db_user["username"], "tenant_id": db_user["tenant_id"]}
     )
     return {"access_token": access_token, "token_type": "bearer"}
+
+
+# One document at a time, because the small server has little memory.
+_ingest_slot = asyncio.Semaphore(1)
 
 
 # ── Background task: ingest a document (PDF or image) ──────────────────────
@@ -144,8 +154,10 @@ async def _ingest_document(job_id: str, file_path: str, source_id: str):
                 "If it's a scanned PDF, please try using the Photo Scan (Image OCR) feature instead."
             )
 
+        limits.check_length(chunks)
         logger.info(f"[Job {job_id}] Loaded {len(chunks)} chunks, embedding...")
-        vecs = await asyncio.to_thread(embed_texts, chunks)
+        async with _ingest_slot:
+            vecs = await asyncio.to_thread(embed_texts, chunks)
 
         ids = [str(uuid.uuid5(uuid.NAMESPACE_URL, f"{source_id}:{i}")) for i in range(len(chunks))]
         payloads = [{"source": source_id, "text": chunks[i]} for i in range(len(chunks))]
@@ -185,7 +197,8 @@ async def _ingest_prechunked(job_id: str, chunks: list[str], source_id: str):
         from app.services.data_loader import ingest_prechunked_chunks
 
         logger.info(f"[Job {job_id}] Ingesting {len(chunks)} pre-extracted chunks for '{source_id}'...")
-        count = await asyncio.to_thread(ingest_prechunked_chunks, chunks, source_id)
+        async with _ingest_slot:
+            count = await asyncio.to_thread(ingest_prechunked_chunks, chunks, source_id)
 
         logger.info(f"[Job {job_id}] Done! Ingested {count} chunks.")
         
@@ -321,8 +334,18 @@ def _store_upload(file: UploadFile, allowed: set[str]) -> tuple[Path, str]:
     return path, name
 
 
+def _count_and_store(file: UploadFile, allowed: set[str]) -> tuple[Path, str]:
+    """Count today's upload first, but not when the file itself is refused."""
+    limits.use("upload")
+    try:
+        return _store_upload(file, allowed)
+    except HTTPException:
+        limits.give_back("upload")
+        raise
+
+
 class QueryRequest(BaseModel):
-    question: str
+    question: str = Field(min_length=1, max_length=4000)
     model: str = DEFAULT_ASTRO_MODEL  # Astro model id: 'nova' | 'pulsar' | 'quasar'
 
 class QuizRequest(BaseModel):
@@ -335,6 +358,7 @@ class QuizRequest(BaseModel):
 @app.post("/api/generate-quiz")
 async def generate_quiz(req: QuizRequest, background_tasks: BackgroundTasks):
     """Generate a quiz from an already indexed document. Returns a job_id."""
+    limits.use("quiz")
     job_id = str(uuid.uuid4())
     _save_job(job_id, {"status": "running", "output": None, "error": None})
     background_tasks.add_task(_generate_quiz_task, job_id, req.filename, req.quiz_type, req.model)
@@ -345,7 +369,7 @@ async def generate_quiz(req: QuizRequest, background_tasks: BackgroundTasks):
 @app.post("/api/upload")
 async def upload_document(background_tasks: BackgroundTasks, file: UploadFile = File(...)):
     """Upload a PDF or image file. Returns a job_id to poll for completion."""
-    file_path, name = await asyncio.to_thread(_store_upload, file, ACCEPTED_EXTENSIONS)
+    file_path, name = await asyncio.to_thread(_count_and_store, file, ACCEPTED_EXTENSIONS)
 
     job_id = str(uuid.uuid4())
     # Pre-create job entry so status is immediately "running" not "pending"
@@ -364,6 +388,7 @@ async def upload_document(background_tasks: BackgroundTasks, file: UploadFile = 
 @app.post("/api/query")
 async def query_pdf(req: QueryRequest, background_tasks: BackgroundTasks):
     """Submit a question. Returns a job_id to poll for the answer."""
+    limits.use("question")
     job_id = str(uuid.uuid4())
     _save_job(job_id, {"status": "running", "output": None, "error": None})
     background_tasks.add_task(_query_rag, job_id, req.question, req.model)
@@ -427,7 +452,7 @@ IMAGE_OCR_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
 @app.post("/api/ocr-scan")
 async def ocr_scan_image(background_tasks: BackgroundTasks, file: UploadFile = File(...)):
     """OCR an image with Gemini Vision and background-ingest the text into Qdrant."""
-    file_path, name = await asyncio.to_thread(_store_upload, file, IMAGE_OCR_EXTENSIONS)
+    file_path, name = await asyncio.to_thread(_count_and_store, file, IMAGE_OCR_EXTENSIONS)
 
     from app.services.data_loader import load_and_chunk_image
     try:
