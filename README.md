@@ -118,9 +118,9 @@ Astro AI uses a named model tier system. Each tier maps to an underlying Gemini 
 
 | Astro AI Model      | Underlying Model   | Status        | Description                                  |
 |---------------------|--------------------|---------------|----------------------------------------------|
-| **Astro AI Nova**   | `gemini-1.5-flash` | Available     | Fast and lightweight. Ideal for quick lookups. |
-| **Astro AI Pulsar** | `gemini-2.0-flash` | Available     | Balanced. Recommended for most tasks.        |
-| **Astro AI Quasar** | `gemini-1.5-pro`   | Available     | Most powerful. Deep reasoning and analysis.  |
+| **Astro AI Nova**   | `gemini-3.5-flash-lite` | Available     | Fast and lightweight. Ideal for quick lookups. |
+| **Astro AI Pulsar** | `gemini-3.6-flash` | Available     | Balanced. Recommended for most tasks.        |
+| **Astro AI Quasar** | `gemini-3.8-flash`   | Available     | Most powerful. Deep reasoning and analysis.  |
 
 ---
 
@@ -176,3 +176,11 @@ Navigate to **http://localhost:5173** in your browser.
 | **Multimodal OCR** | Supports PDFs and images via Gemini Vision OCR of text, tables, and charts. |
 | **Split-Screen Layout** | View the interactive Knowledge Graph side-by-side with your real-time chat history. |
 | **Voice Input** | Browser-native speech recognition for hands-free question entry. |
+
+## Deploying to AWS
+
+The backend (nginx, FastAPI, MySQL and Qdrant) runs with Docker Compose on one EC2 server. The React build is served from S3, and CloudFront is the only public entry point.
+
+- Secrets are kept in AWS Parameter Store under `/astro-ai/` and read through the server's IAM role.
+- `sudo bash deploy/setup.sh` prepares an Ubuntu server and starts everything.
+- Gemini model names live in `app/core/models.py`.

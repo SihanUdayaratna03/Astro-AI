@@ -1,7 +1,7 @@
 import json
 from langchain_google_genai import ChatGoogleGenerativeAI
 from pydantic import BaseModel, Field
-from app.main import ASTRO_MODEL_MAP, DEFAULT_ASTRO_MODEL
+from app.core.models import ASTRO_MODEL_MAP, DEFAULT_ASTRO_MODEL, FALLBACK_MODELS
 
 # Define expected outputs for structured generation
 class MCQOption(BaseModel):
@@ -36,7 +36,7 @@ def generate_quiz_from_chunks(chunks: list[str], quiz_type: str, astro_model: st
     
     # We use a generative model with structured output, configured to fail fast on rate limits
     # max_retries=0 is CRITICAL to prevent LangChain from exponential backoff that exceeds the 300s frontend timeout
-    llm = ChatGoogleGenerativeAI(model=gemini_model, temperature=0.3, max_retries=0, timeout=30)
+    llm = ChatGoogleGenerativeAI(model=gemini_model, max_retries=0, timeout=60)
     structured_llm = llm.with_structured_output(QuizOutput)
 
     # Combine chunks into context, truncating if too large
@@ -72,7 +72,6 @@ Context:
         result = structured_llm.invoke(prompt)
     except Exception as e:
         import time
-        from app.agent.graph import FALLBACK_MODELS
         
         last_error = e
         # Try fallbacks since primary failed
@@ -83,7 +82,7 @@ Context:
             print(f"Quiz Generation Error with {gemini_model}: {last_error}. Trying fallback model {fallback_model}...")
             time.sleep(1)
             try:
-                fallback_llm = ChatGoogleGenerativeAI(model=fallback_model, temperature=0.3, max_retries=0, timeout=30)
+                fallback_llm = ChatGoogleGenerativeAI(model=fallback_model, max_retries=0, timeout=60)
                 fallback_structured_llm = fallback_llm.with_structured_output(QuizOutput)
                 result = fallback_structured_llm.invoke(prompt)
                 last_error = None

@@ -1,0 +1,39 @@
+# The secret is 64 characters long, which needs a larger table than the default.
+map_hash_bucket_size 256;
+
+# CloudFront adds the viewer's address as the last entry of X-Forwarded-For.
+set_real_ip_from 0.0.0.0/0;
+real_ip_header X-Forwarded-For;
+
+# Slows down password guessing and mass sign-ups: 10 tries a minute per address.
+limit_req_zone $binary_remote_addr zone=login:5m rate=10r/m;
+limit_req_status 429;
+server_tokens off;
+
+map $http_x_origin_verify $from_cloudfront {
+    default 0;
+    "${ORIGIN_SECRET}" 1;
+}
+
+server {
+    listen 80 default_server;
+    client_max_body_size 21m;
+
+    # Looked up again as needed, so nginx survives a rebuild of the api container.
+    resolver 127.0.0.11 valid=10s;
+    set $api http://api:8000;
+
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_read_timeout 120s;
+
+    # Only our own CloudFront distribution knows this value.
+    if ($from_cloudfront = 0) { return 403; }
+
+    location ~ ^/api/(login|register)$ {
+        limit_req zone=login burst=5 nodelay;
+        proxy_pass $api;
+    }
+    location /api/ { proxy_pass $api; }
+    location / { return 404; }
+}

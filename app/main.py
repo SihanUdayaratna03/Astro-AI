@@ -1,25 +1,29 @@
 import logging
+import re
 import uuid
 import os
 import asyncio
 import json
 import threading
+from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import FastAPI, UploadFile, File, HTTPException, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
-import shutil
 from dotenv import load_dotenv
 
 load_dotenv(override=True)
 
 # Initialize database connections and create tables on startup
 import app.core.db
+from app.core.models import ASTRO_MODEL_MAP, DEFAULT_ASTRO_MODEL
+from app.core.security import MultiTenantSecurityMiddleware, get_tenant_id
 
 logger = logging.getLogger("uvicorn")
 
 # ── File-backed job store (survives uvicorn --reload restarts) ──────────────
-_JOBS_FILE = Path("jobs.json")
+_JOBS_FILE = Path(os.getenv("JOBS_FILE", "jobs.json"))
+_MAX_JOBS = 300
 _jobs_lock = threading.Lock()
 
 
@@ -35,7 +39,10 @@ def _load_jobs() -> dict:
 def _save_job(job_id: str, data: dict):
     with _jobs_lock:
         jobs = _load_jobs()
-        jobs[job_id] = data
+        # Remember whose job this is, so that no other user can read the result.
+        jobs[job_id] = {**data, "tenant": get_tenant_id()}
+        for old_id in list(jobs)[:-_MAX_JOBS]:
+            del jobs[old_id]
         _JOBS_FILE.write_text(json.dumps(jobs), encoding="utf-8")
 
 
@@ -45,31 +52,55 @@ def _get_job(job_id: str) -> dict | None:
 
 
 # ── FastAPI app ─────────────────────────────────────────────────────────────
-app = FastAPI()
+def _warm_up():
+    """Load the AI libraries before the first request, because it takes a while."""
+    try:
+        import app.agent.graph  # noqa: F401
+        import app.services.graph_extractor  # noqa: F401
+        import app.services.quiz_generator  # noqa: F401
+        from app.services.data_loader import _embedder_ready
+        _embedder_ready.wait(timeout=300)
+    except Exception as e:
+        logger.warning(f"Warm-up failed, the first request will be slow: {e}")
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    await asyncio.to_thread(_warm_up)
+    yield
+
+
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 
 # Add our multi-tenant security layer
-from app.core.security import MultiTenantSecurityMiddleware
 app.add_middleware(MultiTenantSecurityMiddleware)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    # In production the site and the API share one address, so CORS is not needed.
+    allow_origins=os.getenv("ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(","),
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-from pydantic import BaseModel
 from app.core.auth import create_user, get_user, verify_password, get_password_hash, create_access_token
 
 class UserAuth(BaseModel):
     username: str
     password: str
 
+@app.get("/api/health")
+def health():
+    return {"status": "ok"}
+
 @app.post("/api/register")
 def register(user: UserAuth):
-    from fastapi import HTTPException
-    import uuid
+    if os.getenv("ALLOW_REGISTRATION", "true").lower() != "true":
+        raise HTTPException(status_code=403, detail="New registrations are closed")
+    if not re.fullmatch(r"[A-Za-z0-9_]{3,32}", user.username):
+        raise HTTPException(status_code=400, detail="Username must be 3 to 32 letters, numbers or underscores")
+    if len(user.password) < 8 or len(user.password.encode("utf-8")) > 72:
+        raise HTTPException(status_code=400, detail="Password must be 8 to 72 characters")
     # Create a unique tenant_id for this user
     tenant_id = f"tenant_{user.username}_{uuid.uuid4().hex[:8]}"
     pwd_hash = get_password_hash(user.password)
@@ -80,7 +111,6 @@ def register(user: UserAuth):
 
 @app.post("/api/login")
 def login(user: UserAuth):
-    from fastapi import HTTPException
     db_user = get_user(user.username)
     if not db_user or not verify_password(user.password, db_user["password_hash"]):
         raise HTTPException(status_code=401, detail="Incorrect username or password")
@@ -143,6 +173,9 @@ async def _ingest_document(job_id: str, file_path: str, source_id: str):
     except Exception as e:
         logger.error(f"[Job {job_id}] Ingest failed: {e}", exc_info=True)
         _save_job(job_id, {"status": "failed", "output": None, "error": str(e)})
+    finally:
+        # The text is in Qdrant now; the original file is not needed again.
+        Path(file_path).unlink(missing_ok=True)
 
 
 async def _ingest_prechunked(job_id: str, chunks: list[str], source_id: str):
@@ -174,16 +207,6 @@ async def _ingest_prechunked(job_id: str, chunks: list[str], source_id: str):
     except Exception as e:
         logger.error(f"[Job {job_id}] Pre-chunked ingest failed: {e}", exc_info=True)
         _save_job(job_id, {"status": "failed", "output": None, "error": str(e)})
-
-
-# ── Astro AI model → Gemini model mapping ──────────────────────────────────
-# Adding a new Astro AI model in the future only requires adding an entry here.
-ASTRO_MODEL_MAP: dict[str, str] = {
-    "nova":   "gemini-2.0-flash",    # Astro AI Nova   — fast, lightweight
-    "pulsar": "gemini-2.5-flash",    # Astro AI Pulsar — balanced (default)
-    "quasar": "gemini-2.5-pro",      # Astro AI Quasar — powerful, deep reasoning
-}
-DEFAULT_ASTRO_MODEL = "nova"
 
 
 # ── Background task: answer a question via LangGraph RAG ───────────────────
@@ -263,6 +286,41 @@ async def _generate_quiz_task(job_id: str, filename: str, quiz_type: str, astro_
 ACCEPTED_EXTENSIONS = {".pdf", ".png", ".jpg", ".jpeg", ".webp"}
 
 
+UPLOAD_ROOT = Path(os.getenv("UPLOAD_DIR", "uploads"))
+MAX_UPLOAD_BYTES = int(os.getenv("MAX_UPLOAD_MB", "20")) * 1024 * 1024
+
+
+def _store_upload(file: UploadFile, allowed: set[str]) -> tuple[Path, str]:
+    """Save an upload under a random name and return (path, original file name).
+
+    The name the browser sends is only ever used as a label. As a path it could
+    point outside the upload folder or overwrite another user's file.
+    """
+    name = Path((file.filename or "").replace("\\", "/")).name
+    ext = Path(name).suffix.lower()
+    if ext not in allowed:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported file type '{ext}'. Accepted: {', '.join(sorted(allowed))}",
+        )
+    if len(name) > 200:
+        raise HTTPException(status_code=400, detail="The file name is too long")
+
+    UPLOAD_ROOT.mkdir(parents=True, exist_ok=True)
+    path = UPLOAD_ROOT / f"{uuid.uuid4().hex}{ext}"
+    size = 0
+    with open(path, "wb") as out:
+        while block := file.file.read(1024 * 1024):
+            size += len(block)
+            if size > MAX_UPLOAD_BYTES:
+                break
+            out.write(block)
+    if size > MAX_UPLOAD_BYTES:
+        path.unlink(missing_ok=True)
+        raise HTTPException(status_code=413, detail=f"The file is larger than {MAX_UPLOAD_BYTES // 1024 // 1024} MB")
+    return path, name
+
+
 class QueryRequest(BaseModel):
     question: str
     model: str = DEFAULT_ASTRO_MODEL  # Astro model id: 'nova' | 'pulsar' | 'quasar'
@@ -272,33 +330,7 @@ class QuizRequest(BaseModel):
     quiz_type: str = "mcq"  # 'mcq', 'flashcards', 'true_false', or 'all'
     model: str = DEFAULT_ASTRO_MODEL
 
-class AuthRequest(BaseModel):
-    username: str
-    password: str
-
 # ── Routes ───────────────────────────────────────────────────────────────────
-
-@app.post("/api/register")
-async def register(req: AuthRequest):
-    from app.core.auth import create_user, get_password_hash
-    if not req.username or not req.password:
-        raise HTTPException(status_code=400, detail="Username and password are required")
-    # Use username as tenant_id for simplicity and isolation
-    success = create_user(req.username, get_password_hash(req.password), req.username)
-    if not success:
-        raise HTTPException(status_code=400, detail="Username already exists")
-    return {"message": "User registered successfully"}
-
-@app.post("/api/login")
-async def login(req: AuthRequest):
-    from app.core.auth import get_user, verify_password, create_access_token
-    user = get_user(req.username)
-    if not user or not verify_password(req.password, user["password_hash"]):
-        raise HTTPException(status_code=401, detail="Invalid username or password")
-    
-    token = create_access_token({"sub": user["username"], "tenant_id": user["tenant_id"]})
-    return {"access_token": token, "token_type": "bearer", "tenant_id": user["tenant_id"]}
-
 
 @app.post("/api/generate-quiz")
 async def generate_quiz(req: QuizRequest, background_tasks: BackgroundTasks):
@@ -313,31 +345,19 @@ async def generate_quiz(req: QuizRequest, background_tasks: BackgroundTasks):
 @app.post("/api/upload")
 async def upload_document(background_tasks: BackgroundTasks, file: UploadFile = File(...)):
     """Upload a PDF or image file. Returns a job_id to poll for completion."""
-    ext = Path(file.filename).suffix.lower()
-    if ext not in ACCEPTED_EXTENSIONS:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Unsupported file type '{ext}'. Accepted: {', '.join(ACCEPTED_EXTENSIONS)}",
-        )
-
-    upload_dir = Path("uploads")
-    upload_dir.mkdir(parents=True, exist_ok=True)
-    file_path = upload_dir / file.filename
-
-    with open(file_path, "wb") as buffer:
-        shutil.copyfileobj(file.file, buffer)
+    file_path, name = await asyncio.to_thread(_store_upload, file, ACCEPTED_EXTENSIONS)
 
     job_id = str(uuid.uuid4())
     # Pre-create job entry so status is immediately "running" not "pending"
     _save_job(job_id, {"status": "running", "output": None, "error": None})
-    background_tasks.add_task(_ingest_document, job_id, str(file_path.resolve()), file.filename)
+    background_tasks.add_task(_ingest_document, job_id, str(file_path.resolve()), name)
 
-    logger.info(f"Uploaded {file.filename!r} -> job {job_id}")
+    logger.info(f"Uploaded {name!r} -> job {job_id}")
     return {
         "event_id": job_id,
         "message": "File uploaded - ingestion started.",
-        "file_type": "pdf" if ext == ".pdf" else "image",
-        "filename": file.filename,
+        "file_type": "pdf" if file_path.suffix == ".pdf" else "image",
+        "filename": name,
     }
 
 
@@ -354,7 +374,7 @@ async def query_pdf(req: QueryRequest, background_tasks: BackgroundTasks):
 def get_job_status(job_id: str):
     """Poll the status of a background job."""
     job = _get_job(job_id)
-    if job is None:
+    if job is None or job.get("tenant") != get_tenant_id():
         return {"status": "pending"}
 
     status = job["status"]
@@ -407,25 +427,15 @@ IMAGE_OCR_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
 @app.post("/api/ocr-scan")
 async def ocr_scan_image(background_tasks: BackgroundTasks, file: UploadFile = File(...)):
     """OCR an image with Gemini Vision and background-ingest the text into Qdrant."""
-    ext = Path(file.filename).suffix.lower()
-    if ext not in IMAGE_OCR_EXTENSIONS:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Expected an image (PNG/JPG/JPEG/WEBP). Got '{ext}'.",
-        )
-
-    upload_dir = Path("uploads")
-    upload_dir.mkdir(parents=True, exist_ok=True)
-    file_path = upload_dir / file.filename
-
-    with open(file_path, "wb") as buffer:
-        shutil.copyfileobj(file.file, buffer)
+    file_path, name = await asyncio.to_thread(_store_upload, file, IMAGE_OCR_EXTENSIONS)
 
     from app.services.data_loader import load_and_chunk_image
     try:
         chunks = await asyncio.to_thread(load_and_chunk_image, str(file_path))
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"OCR failed: {e}")
+    finally:
+        file_path.unlink(missing_ok=True)
 
     if not chunks:
         raise HTTPException(status_code=422, detail="No text could be extracted from this image.")
@@ -436,13 +446,13 @@ async def ocr_scan_image(background_tasks: BackgroundTasks, file: UploadFile = F
     # The chunks are already extracted above — just embed + upsert them.
     job_id = str(uuid.uuid4())
     _save_job(job_id, {"status": "running", "output": None, "error": None})
-    background_tasks.add_task(_ingest_prechunked, job_id, chunks, file.filename)
+    background_tasks.add_task(_ingest_prechunked, job_id, chunks, name)
 
     return {
         "extracted_text": extracted_text,
         "char_count": len(extracted_text),
         "chunk_count": len(chunks),
         "event_id": job_id,
-        "filename": file.filename,
+        "filename": name,
         "message": "OCR complete. Background ingestion started.",
     }

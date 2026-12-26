@@ -8,6 +8,8 @@ from langgraph.prebuilt import ToolNode
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_core.tools import tool
 
+from app.core.models import FALLBACK_MODELS
+from app.core.safe_math import calculate
 from app.services.vector_db import get_storage
 from app.services.data_loader import embed_texts
 
@@ -36,9 +38,7 @@ def search_document(query: str, top_k: int = 5) -> str:
 def calculate_expression(expression: str) -> str:
     """Evaluates a mathematical expression. Use valid Python math expressions."""
     try:
-        import math
-        allowed = {k: v for k, v in math.__dict__.items() if not k.startswith("__")}
-        return str(eval(expression, {"__builtins__": {}}, allowed))
+        return str(calculate(expression))
     except Exception as e:
         return f"Error calculating: {e}"
 
@@ -147,8 +147,7 @@ if "GEMINI_API_KEY" in os.environ and "GOOGLE_API_KEY" not in os.environ:
     os.environ["GOOGLE_API_KEY"] = os.environ["GEMINI_API_KEY"]
 
 # ── Model config ─────────────────────────────────────────────────────────────
-# Three models are enough. gemini-2.5-flash removed — it was causing longer queues.
-FALLBACK_MODELS = ["gemini-2.0-flash", "gemini-2.5-flash", "gemini-2.0-flash-lite"]
+# The model names live in app/core/models.py.
 
 # ── Cached model instances (avoid recreating HTTP sessions per query) ────────
 _model_cache: dict[str, ChatGoogleGenerativeAI] = {}
@@ -160,10 +159,9 @@ def _get_model_with_tools(model_name: str):
     if model_name not in _bound_cache:
         model = ChatGoogleGenerativeAI(
             model=model_name,
-            temperature=0.2,
-            timeout=10,     # Fail fast: 10s per attempt, then try the next model
+            timeout=45,     # Per attempt, then try the next model
             max_retries=0,  # CRITICAL: LangChain max_retries multiplies timeout by (retries+1)
-        )                   # With max_retries=2 and timeout=60, one model = 3 * 60 = 180s!
+        )
         _bound_cache[model_name] = model.bind_tools(tools)
     return _bound_cache[model_name]
 
