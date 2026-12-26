@@ -15,6 +15,7 @@ import { GraphView } from './GraphView';
 import Login from './Login';
 import './index.css';
 import FeaturesSection from './FeaturesSection';
+import { currentUser, signIn, signOut, userKey } from './session';
 import { API } from './api';
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -49,8 +50,8 @@ export interface Conversation {
 // CONSTANTS
 // ═══════════════════════════════════════════════════════════════════════════════
 const IMG_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp']);
-const STORAGE_KEY = 'astro_conversations';
-const ACTIVE_KEY = 'astro_active_conversation_id';
+const STORAGE_KEY = userKey('astro_conversations');
+const ACTIVE_KEY = userKey('astro_active_conversation_id');
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // ASTRO AI MODEL REGISTRY
@@ -133,6 +134,7 @@ function loadConversations(): Conversation[] {
 }
 
 function saveConversations(convs: Conversation[]) {
+  if (!currentUser) return;
   localStorage.setItem(STORAGE_KEY, JSON.stringify(convs));
 }
 
@@ -950,7 +952,6 @@ const StudyModeView: React.FC<{
 // MAIN APP
 // ═══════════════════════════════════════════════════════════════════════════════
 export default function App() {
-  const [authToken, setAuthToken] = useState<string | null>(localStorage.getItem('token'));
   const [hasStarted, setHasStarted] = useState(false);
 
   // ── Selected Astro AI model (persists in localStorage) ────────────────────
@@ -1014,7 +1015,7 @@ export default function App() {
 
   // Persist active conversation id
   useEffect(() => {
-    localStorage.setItem(ACTIVE_KEY, activeConversationId);
+    if (currentUser) localStorage.setItem(ACTIVE_KEY, activeConversationId);
   }, [activeConversationId]);
 
   // ── History panel state ───────────────────────────────────────────────────────
@@ -1425,11 +1426,8 @@ export default function App() {
     ? 'Ask a question about your document...' 
     : 'Ask about the extracted image content...';
 
-  if (!authToken) {
-    return <Login onLoginSuccess={(token) => {
-      localStorage.setItem('token', token);
-      setAuthToken(token);
-    }} />;
+  if (!currentUser) {
+    return <Login onLoginSuccess={signIn} />;
   }
 
   if (!hasStarted) {
@@ -1510,11 +1508,7 @@ export default function App() {
               <button 
                 className="btn-danger" 
                 style={{ width: '100%', padding: '0.5rem', borderRadius: '8px', background: 'rgba(255,50,50,0.1)', color: 'rgba(255,90,90,0.9)', border: '1px solid rgba(255,90,90,0.3)', cursor: 'pointer' }}
-                onClick={() => {
-                  localStorage.removeItem('token');
-                  setAuthToken(null);
-                  setHasStarted(false);
-                }}
+                onClick={signOut}
               >
                 Sign Out Workspace
               </button>
