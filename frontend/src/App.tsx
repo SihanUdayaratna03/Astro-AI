@@ -3,7 +3,7 @@ import {
   UploadCloud, Send, Bot, User, CheckCircle2, AlertCircle, Database,
   Cpu, Loader2, FileText, ScanText,
   X, Copy, Check, Camera, BookOpen, Mic, MicOff, ArrowDown,
-  SquarePen, History, Trash2, MessageSquare, Clock
+  SquarePen, History, Trash2, MessageSquare, Clock, Menu
 } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
@@ -248,6 +248,8 @@ const ContextMenu: React.FC<{ menu: any, onAction: (a: string) => void }> = ({ m
 // TOPBAR
 // ═══════════════════════════════════════════════════════════════════════════════
 interface TopbarProps {
+  menuOpen: boolean;
+  onToggleMenu: () => void;
   onBackToLanding: () => void;
   onNewChat: () => void;
   onToggleHistory: () => void;
@@ -260,10 +262,20 @@ interface TopbarProps {
   isKgMode: boolean;
 }
 
-const Topbar: React.FC<TopbarProps> = ({ onBackToLanding, onNewChat, onToggleHistory, historyOpen, onToggleStudyMode, isStudyMode, onToggleKgMode, isKgMode }) => (
+const Topbar: React.FC<TopbarProps> = ({ menuOpen, onToggleMenu, onBackToLanding, onNewChat, onToggleHistory, historyOpen, onToggleStudyMode, isStudyMode, onToggleKgMode, isKgMode }) => (
   <header className="topbar">
-    <div style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
+    <div className="topbar-left">
+      {/* Opens the sidebar on small screens, where it is hidden */}
       <button
+        className="topbar-action-btn mobile-menu-btn"
+        onClick={onToggleMenu}
+        aria-label={menuOpen ? 'Close menu' : 'Open menu'}
+        aria-expanded={menuOpen}
+      >
+        {menuOpen ? <X size={18} /> : <Menu size={18} />}
+      </button>
+      <button
+        className="topbar-landing-btn"
         onClick={onBackToLanding}
         style={{ background: 'transparent', border: '1px solid var(--border)', borderRadius: '6px', color: 'var(--text-secondary)', padding: '5px 10px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '5px', fontSize: '0.75rem', transition: 'all 0.2s' }}
         onMouseOver={(e) => { e.currentTarget.style.background = 'rgba(255,255,255,0.05)'; e.currentTarget.style.color = 'var(--text-primary)'; }}
@@ -279,7 +291,7 @@ const Topbar: React.FC<TopbarProps> = ({ onBackToLanding, onNewChat, onToggleHis
       </div>
     </div>
 
-    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+    <div className="topbar-right">
       <div className="topbar-badges">
         <div className="status-badge"><Database size={11} /> Qdrant <div className="status-dot" /></div>
         <div className="status-badge"><Cpu size={11} /> Gemini <div className="status-dot" /></div>
@@ -679,7 +691,7 @@ const ScanningView: React.FC<{ preview: string }> = ({ preview }) => (
 // ═══════════════════════════════════════════════════════════════════════════════
 // HERO STATES
 // ═══════════════════════════════════════════════════════════════════════════════
-const HeroDocuments: React.FC<{ onChip: (q: string) => void }> = () => (
+const HeroDocuments: React.FC<{ onChip: (q: string) => void; onOpenMenu: () => void }> = ({ onOpenMenu }) => (
   <div className="hero-empty">
     <div className="hero-kicker">// Image Scanner</div>
     <BlurText
@@ -690,10 +702,11 @@ const HeroDocuments: React.FC<{ onChip: (q: string) => void }> = () => (
       className="hero-h1"
     />
     <p className="hero-p">Upload a PDF in the sidebar, ingest it, then ask natural language questions to get precise, source-grounded answers.</p>
+    <button className="hero-upload-btn" onClick={onOpenMenu}><UploadCloud size={18} />Upload a PDF</button>
   </div>
 );
 
-const HeroScan: React.FC<{ onChip: (q: string) => void }> = () => (
+const HeroScan: React.FC<{ onChip: (q: string) => void; onOpenMenu: () => void }> = ({ onOpenMenu }) => (
   <div className="hero-empty">
     <div className="hero-kicker ocr">// Image Scanner</div>
     <BlurText
@@ -704,6 +717,7 @@ const HeroScan: React.FC<{ onChip: (q: string) => void }> = () => (
       className="hero-h1"
     />
     <p className="hero-p">Upload a photo, screenshot, handwritten note, or any image. The system will extract all visible text and let you ask questions about it.</p>
+    <button className="hero-upload-btn" onClick={onOpenMenu}><Camera size={18} />Choose an image</button>
   </div>
 );
 
@@ -1021,6 +1035,15 @@ export default function App() {
   // ── History panel state ───────────────────────────────────────────────────────
   const [historyOpen, setHistoryOpen] = useState(false);
 
+  // ── Sidebar as a drawer (small screens only, see mobile.css) ─────────────────
+  const [menuOpen, setMenuOpen] = useState(false);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenuOpen(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [menuOpen]);
+
   // ── Study Mode state ──────────────────────────────────────────────────────────
   const [isStudyMode, setIsStudyMode] = useState(false);
   const [isKgMode, setIsKgMode] = useState(false);
@@ -1216,6 +1239,7 @@ export default function App() {
       setPdfChunks(out?.ingested ?? null); setPdfStatus('success');
       setPdfMsg('Ingestion complete.');
       setCanQuery(true);
+      setMenuOpen(false);
       const sysMsg: Message = {
         id: `sys-${Date.now()}`,
         role: 'bot',
@@ -1248,6 +1272,7 @@ export default function App() {
   const handleOcrScan = async () => {
     if (!scanFile) return;
     setScanStatus('scanning'); setScanMsg('Gemini Vision is scanning the image...');
+    setMenuOpen(false);
     const fd = new FormData(); fd.append('file', scanFile.file);
     try {
       const token = localStorage.getItem('token');
@@ -1432,8 +1457,8 @@ export default function App() {
 
   if (!hasStarted) {
     return (
-      <div style={{ height: '100vh', width: '100vw', overflowY: 'auto', overflowX: 'hidden' }}>
-        <div style={{ position: 'relative', height: '100vh', width: '100vw' }}>
+      <div className="landing-scroll">
+        <div className="landing-screen">
           <Landing onStart={() => setHasStarted(true)} />
           <div className="scroll-indicator" style={{ position: 'absolute', bottom: '6rem', left: '50%', transform: 'translateX(-50%)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px', opacity: 0.6, color: '#b0bcd0', fontFamily: 'var(--font-mono)', fontSize: '0.65rem', letterSpacing: '0.1em', textTransform: 'uppercase', pointerEvents: 'none', zIndex: 10 }}>
              <span>Scroll to explore</span>
@@ -1456,16 +1481,18 @@ export default function App() {
 
       {!isZenMode && (
         <Topbar
+          menuOpen={menuOpen}
+          onToggleMenu={() => { setMenuOpen(v => !v); setHistoryOpen(false); }}
           onBackToLanding={() => setHasStarted(false)}
-          onNewChat={handleNewChat}
-          onToggleHistory={() => setHistoryOpen(v => !v)}
+          onNewChat={() => { handleNewChat(); setMenuOpen(false); }}
+          onToggleHistory={() => { setHistoryOpen(v => !v); setMenuOpen(false); }}
           historyOpen={historyOpen}
           selectedModel={selectedModel}
           onModelChange={handleModelChange}
           isStudyMode={isStudyMode}
-          onToggleStudyMode={() => { setIsStudyMode(v => !v); setIsKgMode(false); }}
+          onToggleStudyMode={() => { setIsStudyMode(v => !v); setIsKgMode(false); setMenuOpen(false); }}
           isKgMode={isKgMode}
-          onToggleKgMode={() => { setIsKgMode(v => !v); setIsStudyMode(false); }}
+          onToggleKgMode={() => { setIsKgMode(v => !v); setIsStudyMode(false); setMenuOpen(false); }}
         />
       )}
 
@@ -1477,8 +1504,10 @@ export default function App() {
 
       <div className="main-content" style={{ position: 'relative' }}>
         {/* ── SIDEBAR ── */}
+        {!isZenMode && menuOpen && <div className="sidebar-backdrop" onClick={() => setMenuOpen(false)} />}
+        {!isZenMode && historyOpen && <div className="sidebar-backdrop" onClick={() => setHistoryOpen(false)} />}
         {!isZenMode && (
-          <aside className="sidebar">
+          <aside className={`sidebar ${menuOpen ? 'open' : ''}`}>
             <nav className="tab-nav">
               <button className={`tab-btn ${activeTab === 'pdf' ? 'active' : ''}`} onClick={() => setActiveTab('pdf')}>
                 <FileText size={14} />Documents
@@ -1505,6 +1534,9 @@ export default function App() {
             </div>
             
             <div style={{ padding: '1rem', borderTop: '1px solid var(--border)' }}>
+              <button className="sidebar-landing-btn" onClick={() => { setMenuOpen(false); setHasStarted(false); }}>
+                Back to landing page
+              </button>
               <button 
                 className="btn-danger" 
                 style={{ width: '100%', padding: '0.5rem', borderRadius: '8px', background: 'rgba(255,50,50,0.1)', color: 'rgba(255,90,90,0.9)', border: '1px solid rgba(255,90,90,0.3)', cursor: 'pointer' }}
@@ -1518,7 +1550,7 @@ export default function App() {
 
         {/* ── SPLIT VIEWER ── */}
         {isSplitView && (pdfFile || scanFile) && !isZenMode && (
-          <div className="viewer-pane" style={{ borderRight: '1px solid var(--border)', width: '35%', background: '#fff' }}>
+          <div className="viewer-pane">
             {activeTab === 'pdf' && pdfFile && (
               <iframe src={URL.createObjectURL(pdfFile)} title="PDF Viewer" width="100%" height="100%" style={{ border: 'none' }} />
             )}
@@ -1531,7 +1563,7 @@ export default function App() {
         )}
 
         {/* ── CHAT PANEL ── */}
-        <div className="chat-panel" style={{ position: 'relative' }}>
+        <div className={`chat-panel ${isStudyMode || isKgMode ? 'tool-open' : ''}`} style={{ position: 'relative' }}>
 
           {!isZenMode && showScanResult && scanFile && (
             <OcrPanel scanFile={scanFile} ocrText={ocrText} charCount={ocrCharCount} scanStatus={scanStatus} onSaveToKB={handleSaveToKB} />
@@ -1552,11 +1584,11 @@ export default function App() {
               />
             </div>
           ) : isKgMode ? (
-            <div style={{ display: 'flex', flexDirection: 'row', flex: 1, overflow: 'hidden' }}>
-              <div style={{ flex: 2, overflow: 'hidden', position: 'relative', margin: '1rem', borderRadius: 8, border: '1px solid var(--border)' }}>
+            <div className="kg-layout">
+              <div className="kg-graph">
                 <GraphView onNodeDrop={handleNodeDrop} />
               </div>
-              <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', borderLeft: '1px solid var(--border)' }}>
+              <div className="kg-chat">
                 {hasMessages ? (
                   <div className="messages-wrap" ref={messagesWrapRef} onScroll={handleScroll} style={{ flex: 1 }}>
                     {messages.map(m => <MsgBubble key={m.id} msg={m} />)}
@@ -1565,7 +1597,8 @@ export default function App() {
                   </div>
                 ) : (
                   <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-secondary)', padding: '2rem', textAlign: 'center' }}>
-                    <p>Drag and drop nodes from the graph here to ask questions about them.</p>
+                    <p className="kg-hint-mouse">Drag and drop nodes from the graph here to ask questions about them.</p>
+                    <p className="kg-hint-touch">Tap a node in the graph to ask a question about it.</p>
                   </div>
                 )}
               </div>
@@ -1584,7 +1617,7 @@ export default function App() {
                     <div ref={messagesEndRef} />
                   </div>
                 ) : (
-                  activeTab === 'pdf' ? <HeroDocuments onChip={handleChipClick} /> : <HeroScan onChip={handleChipClick} />
+                  activeTab === 'pdf' ? <HeroDocuments onChip={handleChipClick} onOpenMenu={() => setMenuOpen(true)} /> : <HeroScan onChip={handleChipClick} onOpenMenu={() => setMenuOpen(true)} />
                 )
               )}
 
@@ -1598,11 +1631,13 @@ export default function App() {
             </>
           )}
 
-          {showScrollBottom && hasMessages && (
+          {showScrollBottom && hasMessages && !isStudyMode && (
             <button
               onClick={scrollToBottom}
+              className="scroll-bottom-btn"
+              aria-label="Scroll to latest message"
               style={{
-                position: 'absolute', bottom: '100px', right: '40px', zIndex: 50,
+                position: 'absolute', zIndex: 50,
                 background: 'var(--card-bg)', border: '1px solid var(--border)',
                 borderRadius: '50%', width: '40px', height: '40px',
                 display: 'flex', alignItems: 'center', justifyContent: 'center',

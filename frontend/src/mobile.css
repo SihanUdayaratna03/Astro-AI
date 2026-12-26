@@ -1,0 +1,453 @@
+/* ═══════════════════════════════════════════════════════════════════════════════
+   LAYOUT FOR ALL SCREEN SIZES
+   First the desktop defaults, then the changes for tablets and phones.
+   Loaded last in main.tsx, so these rules win over index.css and features.css.
+═══════════════════════════════════════════════════════════════════════════════ */
+
+:root {
+  --accent: #3b82f6;
+  --card-bg: rgba(255, 255, 255, 0.03);
+}
+
+/* ── Desktop defaults ───────────────────────────────────────────────────────── */
+.landing-scroll {
+  height: 100vh;
+  width: 100vw;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.landing-screen {
+  position: relative;
+  height: 100vh;
+  width: 100vw;
+}
+
+.landing-screen .landing-container {
+  height: 100%;
+  width: 100%;
+}
+
+.topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+}
+
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.viewer-pane {
+  width: 35%;
+  background: #fff;
+  border-right: 1px solid var(--border);
+}
+
+.kg-layout {
+  display: flex;
+  flex: 1;
+  overflow: hidden;
+}
+
+.kg-graph {
+  flex: 2;
+  position: relative;
+  overflow: hidden;
+  margin: 1rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+}
+
+.kg-chat {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-left: 1px solid var(--border);
+}
+
+.graph-state {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  padding: 1.5rem;
+  text-align: center;
+  font-size: 0.9rem;
+  line-height: 1.6;
+}
+
+.graph-state p {
+  max-width: 420px;
+}
+
+.scroll-bottom-btn {
+  bottom: 100px;
+  right: 40px;
+}
+
+/* A wide code block or a long file name scrolls or wraps inside its bubble */
+.bubble {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.bubble pre {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+/* Only used on small or touch screens */
+.mobile-menu-btn,
+.hero-upload-btn,
+.sidebar-landing-btn,
+.sidebar-backdrop,
+.kg-hint-touch {
+  display: none;
+}
+
+/* ── Touch screens: nothing may depend on hover ─────────────────────────────── */
+@media (hover: none) {
+  .copy-msg-btn,
+  .history-delete-btn {
+    opacity: 1;
+  }
+
+  /* Room for the copy button, which is always visible here */
+  .bubble.bot { padding-top: 2.4rem; }
+  .copy-msg-btn { padding: 7px; top: 5px; right: 5px; }
+}
+
+@media (pointer: coarse) {
+  .kg-hint-mouse { display: none; }
+  .kg-hint-touch { display: block; }
+}
+
+/* ── Tablets and phones: the sidebar becomes a drawer ───────────────────────── */
+@media (max-width: 900px) {
+  .app-shell,
+  .landing-scroll,
+  .landing-screen {
+    height: 100dvh;
+  }
+
+  /* The page itself never scrolls, so a short screen needs a scrolling login */
+  .login-container {
+    min-height: 0;
+    height: 100dvh;
+    padding: 1rem;
+    overflow-y: auto;
+    align-items: safe center;
+  }
+
+  /* Top bar */
+  .topbar {
+    padding: 0.6rem 0.75rem;
+    gap: 8px;
+  }
+
+  .topbar-left { gap: 10px; min-width: 0; }
+  .topbar-right { gap: 6px; }
+
+  .topbar-badges,
+  .topbar-landing-btn,
+  .topbar .topbar-action-btn span {
+    display: none !important; /* the landing button has an inline display */
+  }
+
+  .topbar-logo { white-space: nowrap; }
+
+  .topbar .topbar-action-btn {
+    display: flex;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    flex-shrink: 0;
+  }
+
+  /* Sidebar drawer */
+  .sidebar {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: min(330px, 88vw);
+    z-index: 210;
+    background: rgb(8, 12, 26);
+    backdrop-filter: none;
+    transform: translateX(-100%);
+    visibility: hidden;
+    transition: transform 0.25s ease, visibility 0.25s;
+  }
+
+  .sidebar.open {
+    transform: none;
+    visibility: visible;
+  }
+
+  .sidebar-backdrop {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: 190;
+    background: rgba(0, 0, 0, 0.6);
+  }
+
+  .sidebar .tab-btn { min-height: 46px; }
+  .sidebar .btn { min-height: 44px; }
+  .sidebar .btn-danger { min-height: 42px; }
+
+  .sidebar .clear-btn {
+    padding: 11px;
+    margin: -8px -8px -8px auto;
+  }
+
+  .sidebar-landing-btn {
+    display: block;
+    width: 100%;
+    min-height: 42px;
+    margin-bottom: 0.6rem;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--text-secondary);
+    cursor: pointer;
+  }
+
+  /* History drawer */
+  .history-panel {
+    width: min(330px, 88vw);
+    background: rgb(8, 12, 26);
+    backdrop-filter: none;
+  }
+
+  .history-close-btn,
+  .history-delete-btn {
+    width: 38px;
+    height: 38px;
+  }
+
+  .history-new-btn { min-height: 42px; }
+
+  /* Document or image next to the chat: put it above instead */
+  .main-content { flex-direction: column; }
+  .chat-panel { min-height: 0; }
+  .src-chip { display: inline-block; }
+  .scroll-bottom-btn { bottom: 150px; right: 20px; }
+
+  .model-dropdown {
+    max-height: calc(100dvh - 150px);
+    overflow-y: auto;
+  }
+
+  .viewer-pane {
+    width: 100%;
+    height: 38%;
+    flex-shrink: 0;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+
+  /* The scanned text would leave too little room for the graph or the quiz */
+  .tool-open .ocr-result-panel { display: none; }
+
+  /* Empty state */
+  .hero-empty {
+    padding: 1.5rem 1.25rem;
+    gap: 1.1rem;
+    overflow-y: auto;
+    justify-content: safe center;
+  }
+
+  .hero-p { font-size: 0.92rem; }
+
+  .hero-upload-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    min-height: 46px;
+    padding: 0 1.3rem;
+    border: none;
+    border-radius: 12px;
+    background: var(--text-primary);
+    color: #000;
+    font-family: var(--font-sans);
+    font-size: 0.92rem;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  /* Knowledge graph above, chat below */
+  .kg-layout { flex-direction: column; }
+
+  .kg-graph {
+    flex: 3;
+    min-height: 0;
+    margin: 0.6rem 0.6rem 0;
+  }
+
+  .kg-chat {
+    flex: 2;
+    min-height: 0;
+    border-left: none;
+  }
+}
+
+/* ── Phones ─────────────────────────────────────────────────────────────────── */
+@media (max-width: 600px) {
+  /* Login */
+  .login-box {
+    padding: 2rem 1.4rem;
+    border-radius: 20px;
+  }
+
+  .login-header { margin-bottom: 1.8rem; }
+
+  .toggle-mode-btn { padding: 10px 4px; }
+
+  /* Landing page */
+  .landing-main {
+    width: 100%;
+    padding: 0 1.25rem;
+  }
+
+  .landing-title {
+    font-size: clamp(2.6rem, 13vw, 4rem);
+    white-space: normal;
+  }
+
+  .landing-subtitle {
+    font-size: 1rem;
+    margin-bottom: 2.2rem;
+  }
+
+  .features-section { padding: 4.5rem 1.1rem; }
+  .features-section .section-title { font-size: 2rem; }
+
+  .features-section .section-subtitle {
+    font-size: 1rem;
+    margin-bottom: 3rem;
+  }
+
+  .features-grid { grid-template-columns: 1fr; }
+  .feature-card { padding: 1.7rem 1.4rem; }
+
+  /* Chat */
+  .messages-wrap { padding: 1.1rem 0.85rem; }
+  .msg-row { gap: 0.55rem; margin-bottom: 1.2rem; }
+  .avatar { width: 26px; height: 26px; }
+
+  .bubble {
+    max-width: calc(100% - 26px - 0.55rem);
+    padding-left: 0.95rem;
+    padding-right: 0.95rem;
+    font-size: 0.93rem;
+    line-height: 1.65;
+  }
+
+  .src-chip { font-size: 0.68rem; }
+
+  .input-bar-container { padding: 0 0.7rem 0.8rem; }
+  .input-hint { display: none !important; }
+
+  .input-row { padding: 0.4rem 0.4rem 0.4rem 1rem; align-items: center; }
+  .send-btn { width: 40px; height: 40px; border-radius: 50%; }
+
+  /* iPhones zoom the page when a focused field has text under 16px */
+  .chat-ta,
+  .study-select {
+    font-size: 16px;
+  }
+
+  .chat-ta::placeholder {
+    font-size: 0.86rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .model-dropdown { width: min(320px, calc(100vw - 2.4rem)); }
+
+  .scroll-bottom-btn { bottom: 120px; right: 14px; }
+
+  /* Photo scan result */
+  .ocr-result-panel { max-height: 32%; }
+
+  .ocr-panel-header,
+  .ocr-panel-footer {
+    flex-wrap: wrap;
+    gap: 0.4rem 0.75rem;
+    padding: 0.6rem 0.9rem;
+  }
+
+  .ocr-panel-meta { overflow-wrap: anywhere; }
+  .ocr-img-col { width: 88px; }
+  .ocr-text-col { padding: 0.8rem 0.9rem; }
+
+  /* Study mode */
+  .study-mode-container { padding: 1.2rem 1rem; }
+  .study-header { margin-bottom: 1.2rem; }
+
+  .study-controls {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.75rem;
+    padding: 1rem;
+    margin-bottom: 1.2rem;
+  }
+
+  .study-select { flex: none; min-height: 48px; min-width: 0; }
+  .study-btn { justify-content: center; min-height: 48px; font-size: 1rem; }
+  .study-card { padding: 1.1rem 1rem; }
+  .opt-letter { flex-shrink: 0; }
+  .flashcards-grid { grid-template-columns: 1fr; gap: 1rem; }
+  .flashcard-front, .flashcard-back { padding: 1.3rem; }
+}
+
+/* ── Small phones ───────────────────────────────────────────────────────────── */
+@media (max-width: 379px) {
+  .topbar { padding-left: 0.5rem; padding-right: 0.5rem; }
+  .topbar-left { gap: 8px; }
+  .topbar-right { gap: 4px; }
+  .topbar .topbar-action-btn { width: 37px; }
+  .topbar-logo { font-size: 0.72rem; letter-spacing: 0.08em; gap: 4px; }
+}
+
+@media (max-width: 600px) and (max-height: 600px) {
+  .scroll-indicator { display: none !important; }
+}
+
+/* ── Phones held sideways, or with the keyboard open ─────────────────────────────────────────────────────────────────────────────── */
+@media (max-height: 520px) and (max-width: 950px) {
+  .scroll-indicator,
+  .landing-footer {
+    display: none !important;
+  }
+
+  .landing-title { font-size: 2.6rem; margin-bottom: 0.8rem; }
+  .landing-subtitle { margin-bottom: 1.4rem; }
+  .hero-empty { gap: 0.7rem; padding-top: 0.75rem; padding-bottom: 0.75rem; }
+  .hero-kicker { display: none; }
+
+  .sidebar { overflow-y: auto; }
+
+  .sidebar-inner {
+    flex: none;
+    overflow: visible;
+  }
+
+  .input-bar-container { padding-bottom: 0.5rem; }
+  .input-hint { display: none !important; }
+  .topbar { padding-top: 0.35rem; padding-bottom: 0.35rem; }
+  .ocr-result-panel { display: none; }
+}
+
+@media (max-height: 520px) and (min-width: 600px) and (max-width: 950px) {
+  .kg-layout { flex-direction: row; }
+}
